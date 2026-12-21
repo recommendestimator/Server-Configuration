@@ -24,7 +24,7 @@ By the end of this, running `ip rule` should give you smth like this:
 | `5210`–`5250` | `fwmark 0x80000/0xff0000`         | `main` / `default` / `unreachable`    | `tailscaled`'s own encrypted control, DERP, & peer traffic. |
 | `5270`        | `all`                             | Table `52`                            | Tailnet subnet traffic (`100.64.0.0/10`) routed via `tailscale0` |
 | `5900`        | `all` (`suppress_prefixlength 0`) | `main`                                | LAN subnet(s) (ignores default gateway) |
-| `6000`        | `not fwmark 0x3e8` (`1000`) |      Table `6000` (`proton1`)               | All remaining IPv4 & IPv6 internet traffic, routed through ProtonVPN |
+| `6000`        | `not fwmark 0x3e8` (`1000`)       |      Table `6000` (`proton1`)         | All remaining IPv4 & IPv6 internet traffic, routed through ProtonVPN |
 | `32766`       | `all`                             | `main`                                | Only ProtonVPN's outer WireGuard packets (`fwmark 1000`) should ever reach the physical NIC |
 
 ### Assumptions on Hardware/Software
@@ -91,7 +91,7 @@ FirewallMark=1000
 PublicKey=<PUBLIC_KEY>
 AllowedIPs=0.0.0.0/0
 AllowedIPs=::/0
-Endpoint=<PROTON_ENDPOINT_IP>:51820
+Endpoint=<PROTON_IP>:<PROTON_PORT>
 PersistentKeepalive=25
 ```
 
