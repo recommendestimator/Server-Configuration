@@ -1,4 +1,4 @@
-# Proton VPN + Tailscale Configuration
+# Proton VPN + Tailscale Configuration (Server)
 Documentation on how I setup the server to run both **Tailscale** and **Proton VPN** (keep all internet traffic encrypted, while still retaining access to logical LAN). Additionally, how I setup a kill-switch on server, in-case either VPNs ever goes down.
 
 ## Problem & Objective
@@ -211,7 +211,6 @@ In `/etc/ufw/before6.rules`:
 Ensure `IPV6=yes` is set in `/etc/default/ufw`, then reload `ufw` (`sudo ufw reload`) to verify syntax.
 
 ### Add allow rules, before enforcing `default-deny`
-
 Add the allow rules, before switching the outgoing policy to deny. This is to avoid cutting off active traffic mid-configuration:
 ```bash
 # Allow all traffic inside Tailscale and ProtonVPN tunnels
@@ -242,7 +241,6 @@ Then, review your active firewall table with `sudo ufw status verbose`. The cons
 
 ## Verification
 ### Killswitch drop test (IPv4, IPv6, and DNS)
-
 Drop `proton1` temporarily, & verify that raw IPv4, raw IPv6, and DNS fail. Tailscale should be up for now:
 ```bash
 sudo networkctl down proton1
@@ -277,10 +275,29 @@ All three should report `enabled`. Reboot the host & confirm `networkctl list`, 
 
 
 # Extra
-## Notes
-- Changing ProtonVPN servers: Update `Endpoint` and `PublicKey` in `/etc/systemd/network/50-proton1.netdev`, restart `systemd-networkd`, and update the `ufw` `51820/udp` rule to match the new endpoint IP.
-- Switching from Wi-Fi to Ethernet: Disable auto-DNS on the Ethernet `NetworkManager` profile and mirror the `ufw` outbound/LAN rules onto the Ethernet interface name.
+## Consequences (Caveats) of this Configuration
+- **All non-`tailscaled` traffic is locked into Wi-Fi on this configuration**.
+    - This is since I decided to bind all rules with `on <WIFI_OR_ETH_IFACE>`.
+    - If you ever wanna change from Wi-Fi --> Ethernet in the future: Disable auto-DNS on the Ethernet `NetworkManager` profile & mirror the `ufw` outbound/LAN rules onto the Ethernet interface name.
+
+- As this only configures for 1 endpoint, **if that endpoint goes down, world-wide-internet access for the machine will also go down** (`tailscale` traffic should still work).
+    - To change ProtonVPN servers: Update `Endpoint` and `PublicKey` in `/etc/systemd/network/50-proton1.netdev`, restart `systemd-networkd`, and update the `ufw` `51820/udp` rule to match the new endpoint IP.
+
+- Double-check that you don't any pre-existing `ufw` rules (may leak traffic if `proton1` drops).
+
+- Only configure the LAN subnet rule on a trusted network. 
+
+- If you ever decide to try to like connect to sites that block VPN IPs, you'll need to temporarily drop:
+    - `proton1` 
+    - switch `ufw`'s outgoing default to `allow`
+
+- Disabling auto-DNS via `nmcli` **only applies per `NetworkManager` connection profile.** Joining a new Wi-Fi network will mak a new profile w/ DHCP DNS enabled by default for that connection.
+    - `Domains=~.` on `proton1` & `ufw` default-deny still prevent ISP DNS leaks while the tunnel is active
+
+
+## Troubleshooting
 - Troubleshooting config errors: Check `journalctl -u systemd-networkd -n 50 --no-pager` for `.netdev` or `.network` syntax issues.
+
 
 ## References
 This guide was heavily inspired by 
