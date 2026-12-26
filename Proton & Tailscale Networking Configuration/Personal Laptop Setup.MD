@@ -201,25 +201,41 @@ systemctl is-enabled systemd-networkd ufw tailscaled
 
 
 ### 6: Quick Toggle, to turn Off/On VPN (`~/.bashrc`)
-Add this helper function to `~/.bashrc` (then run `source ~/.bashrc`) to allow urself to turn on/off ProtonVPN + `ufw` kill-switch:
+Add this helper function to `~/.bashrc` (then run `source ~/.bashrc`) to pause/resume ProtonVPN + the `ufw` kill-switch for captive portals or sites that block VPN IPs:
 ```bash
 vpn() {
+    local iface
+    iface=$(ip -4 route show default | awk '/default/ {print $5; exit}')
+
     case "$1" in
         down|off|pause)
             echo "Pausing VPN & UFW outbound policy..."
-            sudo networkctl down proton1 && sudo ufw default allow outgoing
+            sudo networkctl down proton1
+            sudo ufw default allow outgoing
+            if [ -n "$iface" ] && [ -z "$(resolvectl dns "$iface" | sed 's/^[^:]*://' | tr -d '[:space:]')" ]; then
+                echo "No DHCP DNS on $iface — setting temporary DNS (1.1.1.1, 9.9.9.9)..."
+                sudo resolvectl dns "$iface" 1.1.1.1 9.9.9.9
+                sudo resolvectl domain "$iface" "~."
+            fi
+            sudo resolvectl flush-caches
+            echo "VPN paused. Direct IPv4: $(curl -4 -s --max-time 5 ifconfig.me || echo 'unreachable')"
             ;;
         up|on|resume)
             echo "Enforcing UFW kill-switch & bringing up VPN..."
-            sudo ufw default deny outgoing && sudo networkctl up proton1
-            sleep 3
-            echo -n "IPv4 Exit: "
-            curl -4 -s --max-time 5 ifconfig.me || echo "Failed"
-            echo ""
+            if [ -n "$iface" ] && resolvectl dns "$iface" | grep -q "1.1.1.1 9.9.9.9"; then
+                sudo resolvectl revert "$iface"
+            fi
+            sudo ufw default deny outgoing
+            sudo networkctl up proton1
+            sudo resolvectl flush-caches
+            sleep 2
+            echo "IPv4 Exit: $(curl -4 -s --max-time 5 ifconfig.me || echo 'unreachable')"
             ;;
         status)
-            networkctl status proton1 --no-pager | grep -E "State:|Address:"
-            sudo ufw status verbose | grep "^Default:"
+            networkctl list | grep -E "LINK|proton1"
+            sudo ufw status verbose | grep -E "Status:|Default:"
+            resolvectl dns
+            echo "IPv4 Exit: $(curl -4 -s --max-time 5 ifconfig.me || echo 'blocked/unreachable')"
             ;;
         *)
             echo "Usage: vpn {up|down|status}"
@@ -229,9 +245,9 @@ vpn() {
 }
 ```
 Usage:
-- `vpn down`: Drops `proton1` & allows outbound traffic.
-- `vpn up`: Re-enables the `ufw` outbound kill-switch, brings `proton1` back up, and prints your ProtonVPN IPv4 exit address.
-- `vpn status`: Shows `proton1` link state & current `ufw` default policy.
+- `vpn down`: Drops `proton1`, allows outbound traffic, and injects temporary DNS (`1.1.1.1, 9.9.9.9`) if the active interface has auto-DNS disabled (w/ the VPN off, having auto-DNS disabled will not allow you to use the internet properly).
+- `vpn up`: Reverts any temporary DNS on the physical interface, re-enables the `ufw` outbound kill-switch, brings `proton1` back up, and prints your ProtonVPN IPv4 exit address.
+- `vpn status`: Shows `proton1` link state, `ufw` default policy, active DNS servers per interface, and current IPv4 exit IP.
 
 
 
